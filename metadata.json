@@ -1,0 +1,6 @@
+{
+  "name": "ShopSphere Backend",
+  "description": "Phase 1 enterprise e-commerce backend foundation built with FastAPI, SQLAlchemy 2.x, Psycopg 3, PostgreSQL, and Alembic.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
