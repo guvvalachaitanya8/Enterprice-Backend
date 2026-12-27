@@ -114,6 +114,13 @@ class AuthService:
                 "An account with this email already exists."
             ) from exc
 
+        logger.info(
+            "Customer account registered.",
+            extra={
+                "event": "auth.register.succeeded",
+                "meta": {"user_id": str(user.id), "role": user.role.value},
+            },
+        )
         return user
 
     async def authenticate_and_issue_tokens(
@@ -127,13 +134,31 @@ class AuthService:
         if user is None:
             # Perform dummy Argon2 verification to equalize response timing.
             verify_dummy_password(payload.password)
+            logger.warning(
+                "Login rejected: unknown account.",
+                extra={"event": "auth.login.failed"},
+            )
             raise InvalidCredentialsError(_GENERIC_AUTH_ERROR)
 
         if not verify_password(payload.password, user.hashed_password):
+            logger.warning(
+                "Login rejected: invalid credentials.",
+                extra={
+                    "event": "auth.login.failed",
+                    "meta": {"user_id": str(user.id)},
+                },
+            )
             raise InvalidCredentialsError(_GENERIC_AUTH_ERROR)
 
         if not user.is_active:
             # Return the same generic message to avoid confirming account status.
+            logger.warning(
+                "Login rejected: inactive account.",
+                extra={
+                    "event": "auth.login.failed",
+                    "meta": {"user_id": str(user.id)},
+                },
+            )
             raise InvalidCredentialsError(_GENERIC_AUTH_ERROR)
 
         if needs_password_rehash(user.hashed_password):
@@ -148,6 +173,13 @@ class AuthService:
             token_family_id=family_id,
         )
         await self._session.commit()
+        logger.info(
+            "Login succeeded.",
+            extra={
+                "event": "auth.login.succeeded",
+                "meta": {"user_id": str(user.id), "family_id": str(family_id)},
+            },
+        )
         return pair
 
     async def refresh_tokens(self, raw_refresh_token: str) -> TokenPairResponse:
@@ -181,6 +213,14 @@ class AuthService:
                     "Refresh token reuse detected for family=%s; revoked %d token(s).",
                     record.token_family_id,
                     revoked_count,
+                    extra={
+                        "event": "auth.refresh.reuse_detected",
+                        "meta": {
+                            "user_id": str(record.user_id),
+                            "family_id": str(record.token_family_id),
+                            "revoked_count": revoked_count,
+                        },
+                    },
                 )
             raise InvalidRefreshTokenError(_GENERIC_REFRESH_ERROR)
 
@@ -230,3 +270,10 @@ class AuthService:
         if record.revoked_at is None:
             await self._token_repo.revoke_token(record, revoked_at=datetime.now(UTC))
             await self._session.commit()
+            logger.info(
+                "Refresh token revoked via logout.",
+                extra={
+                    "event": "auth.logout.succeeded",
+                    "meta": {"user_id": str(record.user_id)},
+                },
+            )

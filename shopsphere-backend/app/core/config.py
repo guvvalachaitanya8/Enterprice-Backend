@@ -4,7 +4,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Literal
 
-from pydantic import Field, SecretStr, field_validator
+from pydantic import Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 # Resolve .env relative to the project root (shopsphere-backend/) so commands
@@ -38,7 +38,39 @@ class Settings(BaseSettings):
         alias="APP_ENV",
     )
     debug: bool = Field(default=False, alias="DEBUG")
+    log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"] = Field(
+        default="INFO",
+        alias="LOG_LEVEL",
+    )
     api_v1_prefix: str = Field(default="/api/v1", alias="API_V1_PREFIX")
+    enable_api_docs: bool | None = Field(default=None, alias="ENABLE_API_DOCS")
+
+    # Security, CORS, request size & rate limiting
+    cors_allowed_origins: str = Field(default="", alias="CORS_ALLOWED_ORIGINS")
+    max_request_body_bytes: int = Field(
+        default=1_048_576,
+        ge=1024,
+        le=10_485_760,
+        alias="MAX_REQUEST_BODY_BYTES",
+    )
+    rate_limit_enabled: bool = Field(default=True, alias="RATE_LIMIT_ENABLED")
+    auth_rate_limit_per_minute: int = Field(
+        default=20,
+        ge=1,
+        le=1000,
+        alias="AUTH_RATE_LIMIT_PER_MINUTE",
+    )
+    public_rate_limit_per_minute: int = Field(
+        default=120,
+        ge=1,
+        le=10000,
+        alias="PUBLIC_RATE_LIMIT_PER_MINUTE",
+    )
+    hsts_max_age_seconds: int = Field(
+        default=31_536_000,
+        ge=300,
+        alias="HSTS_MAX_AGE_SECONDS",
+    )
 
     # Database configuration (never hardcode credentials)
     database_url: str | None = Field(default=None, alias="DATABASE_URL")
@@ -98,6 +130,12 @@ class Settings(BaseSettings):
     # Redis & caching configuration (never hardcode credentials)
     redis_url: str | None = Field(default=None, alias="REDIS_URL")
     redis_cache_ttl: int = Field(default=300, ge=1, le=86400, alias="REDIS_CACHE_TTL")
+    analytics_cache_ttl: int = Field(
+        default=60,
+        ge=1,
+        le=3600,
+        alias="ANALYTICS_CACHE_TTL",
+    )
     redis_socket_timeout_seconds: float = Field(
         default=2.0,
         gt=0,
@@ -264,6 +302,11 @@ class Settings(BaseSettings):
         raw = value.get_secret_value().strip()
         return SecretStr(raw) if raw else None
 
+    @field_validator("log_level", mode="before")
+    @classmethod
+    def normalize_log_level(cls, value: str) -> str:
+        return value.strip().upper() if isinstance(value, str) else value
+
     @field_validator("razorpay_base_url")
     @classmethod
     def validate_razorpay_base_url(cls, value: str) -> str:
@@ -271,6 +314,62 @@ class Settings(BaseSettings):
         if not cleaned.startswith(("https://", "http://")):
             raise ValueError("RAZORPAY_BASE_URL must start with https:// or http://.")
         return cleaned
+
+    @model_validator(mode="after")
+    def validate_production_safety(self) -> "Settings":
+        """Fail fast when required production settings are missing or unsafe."""
+        if self.app_env != "production":
+            return self
+
+        errors: list[str] = []
+        if self.debug:
+            errors.append("DEBUG must be false when APP_ENV=production.")
+        if not self.database_url:
+            errors.append("DATABASE_URL is required in production.")
+        elif "CHANGE_ME" in self.database_url:
+            errors.append("DATABASE_URL must not contain placeholder values.")
+        if self.jwt_secret_key is None:
+            errors.append("JWT_SECRET_KEY is required in production.")
+        elif "CHANGE_ME" in self.jwt_secret_key.get_secret_value():
+            errors.append("JWT_SECRET_KEY must not contain placeholder values.")
+        if not self.redis_url:
+            errors.append("REDIS_URL is required in production.")
+        if not self.celery_broker_url:
+            errors.append("CELERY_BROKER_URL is required in production.")
+        if not self.celery_result_backend:
+            errors.append("CELERY_RESULT_BACKEND is required in production.")
+        if not self.razorpay_base_url.startswith("https://"):
+            errors.append("RAZORPAY_BASE_URL must use https:// in production.")
+        for label, secret in (
+            ("RAZORPAY_KEY_SECRET", self.razorpay_key_secret),
+            ("RAZORPAY_WEBHOOK_SECRET", self.razorpay_webhook_secret),
+            ("SMTP_PASSWORD", self.smtp_password),
+        ):
+            if secret is not None and "CHANGE_ME" in secret.get_secret_value():
+                errors.append(f"{label} must not contain placeholder values.")
+        if self.razorpay_key_id and "CHANGE_ME" in self.razorpay_key_id:
+            errors.append("RAZORPAY_KEY_ID must not contain placeholder values.")
+        if "*" in self.cors_origins_list:
+            errors.append("CORS_ALLOWED_ORIGINS must not contain '*' in production.")
+        if errors:
+            raise ValueError("Unsafe production configuration: " + " ".join(errors))
+        return self
+
+    @property
+    def cors_origins_list(self) -> list[str]:
+        """Parse comma-separated CORS_ALLOWED_ORIGINS into a clean list."""
+        return [
+            origin.strip().rstrip("/")
+            for origin in self.cors_allowed_origins.split(",")
+            if origin.strip()
+        ]
+
+    @property
+    def docs_enabled(self) -> bool:
+        """Disable Swagger/ReDoc automatically in production unless opted in."""
+        if self.enable_api_docs is not None:
+            return self.enable_api_docs
+        return self.app_env != "production"
 
     @property
     def is_database_configured(self) -> bool:

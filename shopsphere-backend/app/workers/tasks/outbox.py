@@ -6,6 +6,7 @@ from typing import Any
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.cache import CacheService
 from app.core.config import get_settings
 from app.db.session import get_session_factory
 from app.models.outbox_event import OutboxEvent
@@ -36,12 +37,15 @@ def build_default_outbox_handlers(
     session: AsyncSession,
     *,
     notifications: NotificationService | None = None,
+    cache: CacheService | None = None,
 ) -> dict[str, OutboxHandler]:
-    """Build idempotent outbox event handlers backed by NotificationService."""
+    """Build idempotent outbox handlers with notifications and cache invalidation."""
     notif = notifications or NotificationService()
+    cache_svc = cache or CacheService()
     settings = get_settings()
 
     async def handle_order_created(event: OutboxEvent) -> None:
+        await cache_svc.invalidate_analytics_cache()
         email = await _resolve_user_email(session, event.payload)
         if not email:
             return
@@ -54,6 +58,7 @@ def build_default_outbox_handlers(
         )
 
     async def handle_order_confirmed(event: OutboxEvent) -> None:
+        await cache_svc.invalidate_analytics_cache()
         email = await _resolve_user_email(session, event.payload)
         if not email:
             return
@@ -66,6 +71,7 @@ def build_default_outbox_handlers(
         )
 
     async def handle_payment_captured(event: OutboxEvent) -> None:
+        await cache_svc.invalidate_analytics_cache()
         email = await _resolve_user_email(session, event.payload)
         if not email:
             return
@@ -78,6 +84,7 @@ def build_default_outbox_handlers(
         )
 
     async def handle_payment_failed(event: OutboxEvent) -> None:
+        await cache_svc.invalidate_analytics_cache()
         email = await _resolve_user_email(session, event.payload)
         if not email:
             return
@@ -89,6 +96,7 @@ def build_default_outbox_handlers(
         )
 
     async def handle_refund_processed(event: OutboxEvent) -> None:
+        await cache_svc.invalidate_analytics_cache()
         email = await _resolve_user_email(session, event.payload)
         if not email:
             return
@@ -101,6 +109,7 @@ def build_default_outbox_handlers(
         )
 
     async def handle_order_status_change(event: OutboxEvent) -> None:
+        await cache_svc.invalidate_analytics_cache()
         email = await _resolve_user_email(session, event.payload)
         if not email:
             return

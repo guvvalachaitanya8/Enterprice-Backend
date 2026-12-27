@@ -69,6 +69,11 @@ async def root(settings: SettingsDep) -> RootResponse:
     response_model=HealthResponse,
     summary="Application liveness check",
 )
+@router.get(
+    "/health/live",
+    response_model=HealthResponse,
+    summary="Application liveness probe",
+)
 async def health_check(settings: SettingsDep) -> HealthResponse:
     """Confirm the API process is running without querying PostgreSQL."""
     return HealthResponse(

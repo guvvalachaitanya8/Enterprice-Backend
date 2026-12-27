@@ -1,0 +1,32 @@
+# Environment & secrets (never bake into Docker images)
+.env
+.env.*
+!.env.example
+
+# Git & CI
+.git
+.gitignore
+.github
+
+# Python virtual environments & caches
+.venv
+venv
+__pycache__
+*.py[cod]
+*$py.class
+*.egg-info
+.pytest_cache
+.ruff_cache
+.mypy_cache
+.coverage
+htmlcov
+coverage.xml
+
+# Tests, docs & local tooling
+tests
+docs
+scripts
+.vscode
+.idea
+*.log
+celerybeat-schedule*

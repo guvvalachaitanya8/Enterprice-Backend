@@ -228,6 +228,7 @@ class WebhookService:
         if (
             event_type == "payment.captured"
             and isinstance(gw_amount, int)
+            and not isinstance(gw_amount, bool)
             and gw_amount != to_minor_units(payment.amount)
         ):
             raise WebhookPayloadError("Webhook payment amount mismatch.")
@@ -299,7 +300,11 @@ class WebhookService:
         )
         if refund is None:
             gw_amount = entity.get("amount")
-            if not isinstance(gw_amount, int) or gw_amount <= 0:
+            if (
+                not isinstance(gw_amount, int)
+                or isinstance(gw_amount, bool)
+                or gw_amount <= 0
+            ):
                 raise WebhookPayloadError("Refund webhook missing valid 'amount'.")
             refund = await self._payment_repo.create_refund(
                 payment_id=payment.id,

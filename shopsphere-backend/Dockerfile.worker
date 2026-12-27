@@ -1,14 +1,40 @@
-FROM python:3.12-slim
+# syntax=docker/dockerfile:1
+
+# ---- Stage 1: Build dependencies into wheels ----
+FROM python:3.12-slim AS builder
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
-    PYTHONUNBUFFERED=1
+    PYTHONUNBUFFERED=1 \
+    PIP_DISABLE_PIP_VERSION_CHECK=1
 
-WORKDIR /app
+WORKDIR /build
 
 COPY pyproject.toml README.md ./
 COPY app ./app
 
 RUN pip install --no-cache-dir --upgrade pip \
-    && pip install --no-cache-dir .
+    && pip wheel --no-cache-dir --wheel-dir /wheels .
 
-CMD ["celery", "-A", "app.workers.celery_app:celery_app", "worker", "--loglevel=info"]
+# ---- Stage 2: Minimal non-root runtime image for Celery worker & Beat ----
+FROM python:3.12-slim AS runtime
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1
+
+RUN groupadd --gid 10001 shopsphere \
+    && useradd --uid 10001 --gid 10001 --create-home --shell /usr/sbin/nologin shopsphere
+
+WORKDIR /app
+
+COPY --from=builder /wheels /wheels
+RUN pip install --no-cache-dir --no-index --find-links=/wheels shopsphere-backend \
+    && rm -rf /wheels
+
+COPY --chown=shopsphere:shopsphere app ./app
+
+# Dedicated writable directory for Celery Beat schedule file.
+RUN mkdir -p /var/lib/shopsphere && chown shopsphere:shopsphere /var/lib/shopsphere
+
+USER shopsphere
+
+CMD ["celery", "-A", "app.workers.celery_app:celery_app", "worker", "--loglevel=info", "--concurrency=2"]

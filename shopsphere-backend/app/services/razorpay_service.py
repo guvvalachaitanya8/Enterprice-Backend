@@ -2,6 +2,7 @@
 
 import hashlib
 import hmac
+import re
 from decimal import ROUND_HALF_UP, Decimal
 from typing import Any
 
@@ -10,6 +11,14 @@ import httpx
 from app.core.config import Settings, get_settings
 
 _MINOR_UNIT_MULTIPLIER = Decimal("100")
+_GATEWAY_ID_PATTERN = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
+
+
+def _validate_gateway_id(value: str, label: str) -> str:
+    cleaned = value.strip()
+    if not _GATEWAY_ID_PATTERN.fullmatch(cleaned):
+        raise ValueError(f"Invalid {label} format.")
+    return cleaned
 
 
 class RazorpayConfigurationError(Exception):
@@ -133,18 +142,20 @@ class RazorpayService:
     async def fetch_payment(self, gateway_payment_id: str) -> dict[str, Any]:
         """Fetch authoritative payment state via ``GET /v1/payments/{id}``."""
         key_id, key_secret = self.require_api_config()
+        safe_id = _validate_gateway_id(gateway_payment_id, "gateway_payment_id")
         return await self._request(
             "GET",
-            f"/payments/{gateway_payment_id}",
+            f"/payments/{safe_id}",
             auth=(key_id, key_secret),
         )
 
     async def fetch_refund(self, gateway_refund_id: str) -> dict[str, Any]:
         """Fetch authoritative refund state via ``GET /v1/refunds/{id}``."""
         key_id, key_secret = self.require_api_config()
+        safe_id = _validate_gateway_id(gateway_refund_id, "gateway_refund_id")
         return await self._request(
             "GET",
-            f"/refunds/{gateway_refund_id}",
+            f"/refunds/{safe_id}",
             auth=(key_id, key_secret),
         )
 
@@ -157,13 +168,14 @@ class RazorpayService:
     ) -> dict[str, Any]:
         """Initiate a refund via ``POST /v1/payments/{id}/refund``."""
         key_id, key_secret = self.require_api_config()
+        safe_id = _validate_gateway_id(gateway_payment_id, "gateway_payment_id")
         payload: dict[str, Any] = {"amount": amount_paise}
         if notes:
             payload["notes"] = notes
 
         return await self._request(
             "POST",
-            f"/payments/{gateway_payment_id}/refund",
+            f"/payments/{safe_id}/refund",
             auth=(key_id, key_secret),
             json=payload,
         )

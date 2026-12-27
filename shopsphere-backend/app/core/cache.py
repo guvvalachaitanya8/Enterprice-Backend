@@ -55,6 +55,14 @@ def category_list_key(params: dict[str, Any]) -> str:
     return f"categories:list:{build_query_hash(params)}"
 
 
+def analytics_key(endpoint: str, params: dict[str, Any]) -> str:
+    return f"analytics:{endpoint}:{build_query_hash(params)}"
+
+
+def rating_summary_key(product_id: uuid.UUID | str) -> str:
+    return f"products:rating:{product_id}"
+
+
 FEATURED_PRODUCTS_KEY = "products:featured"
 
 
@@ -193,3 +201,14 @@ class CacheService:
         await self.delete_pattern("categories:list:*")
         await self.delete_pattern("products:list:*")
         await self.delete(FEATURED_PRODUCTS_KEY)
+
+    async def invalidate_analytics_cache(self) -> None:
+        """Invalidate cached admin analytics aggregates."""
+        await self.delete_pattern("analytics:*")
+
+    async def invalidate_rating_summary_cache(
+        self,
+        product_id: uuid.UUID | str,
+    ) -> None:
+        """Invalidate cached public rating summary for a product."""
+        await self.delete(rating_summary_key(product_id))

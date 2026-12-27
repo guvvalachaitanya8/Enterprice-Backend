@@ -20,6 +20,7 @@ from app.models.outbox_event import OutboxEvent, OutboxStatus
 from app.models.payment import Payment, PaymentGateway, PaymentRecordStatus
 from app.models.product import Product
 from app.models.product_image import ProductImage
+from app.models.product_review import ProductReview, ReviewStatus
 from app.models.refresh_token import RefreshToken
 from app.models.refund import Refund, RefundStatus
 from app.models.user import User, UserRole
@@ -46,10 +47,12 @@ __all__ = [
     "PaymentStatus",
     "Product",
     "ProductImage",
+    "ProductReview",
     "RefreshToken",
     "Refund",
     "RefundStatus",
     "ReservationStatus",
+    "ReviewStatus",
     "User",
     "UserRole",
     "WebhookEvent",

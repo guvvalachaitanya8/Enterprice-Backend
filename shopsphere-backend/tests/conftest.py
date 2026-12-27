@@ -13,6 +13,7 @@ from sqlalchemy.ext.asyncio import (
 from sqlalchemy.pool import StaticPool
 
 from app.core.config import Settings
+from app.core.rate_limit import reset_rate_limiter
 from app.core.security import hash_password, normalize_email
 from app.db.base import Base
 from app.db.session import get_db
@@ -20,6 +21,14 @@ from app.dependencies.auth import get_token_service
 from app.main import app
 from app.models.user import User, UserRole
 from app.services.token_service import TokenService
+
+
+@pytest.fixture(autouse=True)
+def _isolate_rate_limiter():
+    """Clear in-memory rate-limit counters so tests stay isolated."""
+    reset_rate_limiter()
+    yield
+    reset_rate_limiter()
 
 
 @pytest.fixture
